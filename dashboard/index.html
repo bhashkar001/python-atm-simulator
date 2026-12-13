@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATM simulator dashboard</title>
+<meta name="claude:search" content="An interactive dashboard for a Python console ATM simulator. You log in with a PIN, then withdraw, deposit, transfer money or change the PIN, and watch the balance, the Rs. 20,000 withdrawal limit, a balance-over-time chart and the mini statement update. It also lists the 23 test cases the program passed. Light and dark themes. Also called a banking demo or ATM transaction tracker.">
+<style>
+/* Plan: neutral bank-statement look; blue accent; one colour per transaction type (withdrawal blue, deposit orange, transfer aqua). Layout: header, KPI row, operations beside charts, statement and log, project facts. */
+:root{
+  --bg:#f9f9f9; --surface:#ffffff; --ink:#191919; --ink2:#666666; --grid:#e7e7e7; --axis:#c2c2c2; --ring:rgba(11,11,11,.10);
+  --wd:#257de0; --dep:#f47230; --xfer:#00b894;
+  --good:#0aac23; --warn:#fbb315; --crit:#dc3c3d; --good-text:#006c10; --crit-text:#b3262a; --warn-text:#7a5200;
+  --btn:#1b64be; --btn-ink:#ffffff; --soft:#f1f3f6; --focus:#1b64be;
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030; --axis:#474747; --ring:rgba(255,255,255,.10);
+    --wd:#338ced; --dep:#e76624; --xfer:#00a888; --good:#0aac23; --good-text:#53c556; --crit-text:#ff8a8b; --warn-text:#fbb315;
+    --btn:#338ced; --btn-ink:#0b0b0b; --soft:#232323; --focus:#84b9f3; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030; --axis:#474747; --ring:rgba(255,255,255,.10);
+  --wd:#338ced; --dep:#e76624; --xfer:#00a888; --good:#0aac23; --good-text:#53c556; --crit-text:#ff8a8b; --warn-text:#fbb315;
+  --btn:#338ced; --btn-ink:#0b0b0b; --soft:#232323; --focus:#84b9f3; color-scheme:dark;
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:15px;line-height:1.45}
+h1,h2,h3{text-wrap:balance;margin:0}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+</style>
+</head>
+<body>
+
+<style>
+.wrap{max-width:1120px;margin:0 auto;padding:20px 16px 48px;display:flex;flex-direction:column;gap:16px}
+.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.top h1{font-size:24px;letter-spacing:-.01em}
+.top p{margin:2px 0 0;color:var(--ink2);font-size:14px}
+.top .right{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:13px;font-weight:600;background:var(--soft);border:1px solid var(--ring)}
+.pill i{font-style:normal}
+.pill.ok{color:var(--good-text)} .pill.bad{color:var(--crit-text)}
+.card{background:var(--surface);border:1px solid var(--ring);border-radius:12px;padding:16px}
+.card h2{font-size:15px;font-weight:650;margin-bottom:10px}
+.btn{background:var(--btn);color:var(--btn-ink);border:0;border-radius:8px;padding:9px 14px;font-weight:650;cursor:pointer}
+.btn:hover{filter:brightness(1.08)}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--axis)}
+.btn.ghost:hover{background:var(--soft);filter:none}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.note{color:var(--ink2);font-size:13px}
+</style>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>ATM simulator dashboard</h1>
+      <p>The rules of <code>atm_simulator.py</code> running live: PIN attempts, balance, withdrawal limit and history.</p>
+    </div>
+    <div class="right">
+      <span class="pill" id="statusPill"><i>&#9679;</i><span id="statusText">Locked</span></span>
+      <button class="btn ghost" id="resetBtn" type="button">Restart program</button>
+    </div>
+  </header>
+
+  <style>
+  .lock{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:16px}
+  @media (max-width:760px){.lock{grid-template-columns:minmax(0,1fr)}}
+  .field{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}
+  .field label{font-size:13px;color:var(--ink2);font-weight:600}
+  .field input{background:var(--surface);border:1px solid var(--axis);border-radius:8px;padding:9px 10px;width:100%}
+  .field input:disabled{opacity:.5}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .rules{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px}
+  .attempts{display:flex;gap:6px;margin:4px 0 12px}
+  .attempts span{width:28px;height:8px;border-radius:4px;background:var(--grid)}
+  .attempts span.used{background:var(--crit-text)}
+  </style>
+  <section class="lock" id="lockView" aria-label="Login">
+    <div class="card">
+      <h2>Enter your 4-digit ATM PIN</h2>
+      <form id="pinForm" autocomplete="off">
+        <div class="field"><label for="pinIn">PIN</label><input id="pinIn" type="password" inputmode="numeric" maxlength="12" placeholder="Demo PIN is 1234"></div>
+        <div class="attempts" id="attemptBars" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div class="row"><button class="btn" id="pinBtn" type="submit">Log in</button><button class="btn ghost" id="sampleBtn" type="button">Load sample session</button></div>
+      </form>
+      <p class="note" id="lockMsg" role="status" aria-live="polite" style="margin:12px 0 0">Three wrong PINs block the card until the program is restarted.</p>
+      <p class="note" style="margin:8px 0 0">The sample session replays the five transactions from Table 7 of the report, ending at Rs. 8,250.25.</p>
+    </div>
+    <div class="card" id="factsLocked"></div>
+  </section>
+
+  <div id="appView" hidden>
+  <style>
+  .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  @media (max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media (max-width:480px){.kpis{grid-template-columns:minmax(0,1fr)}}
+  .kpi .lbl{font-size:13px;color:var(--ink2);font-weight:600}
+  .kpi .big{font-size:26px;font-weight:700;letter-spacing:-.01em;margin:4px 0 2px;overflow-wrap:anywhere}
+  .kpi .sub{font-size:13px;color:var(--ink2)}
+  .delta.up{color:var(--good-text);font-weight:650} .delta.down{color:var(--crit-text);font-weight:650}
+  .meter{height:10px;border-radius:5px;background:var(--grid);overflow:hidden;margin:10px 0 8px}
+  .meter b{display:block;height:100%;border-radius:5px;background:var(--good);width:0;transition:width .3s}
+  .meter b.warn{background:var(--warn)} .meter b.crit{background:var(--crit)}
+  .state{display:inline-flex;gap:5px;align-items:center;font-size:13px;font-weight:650}
+  .state.good{color:var(--good-text)} .state.warn{color:var(--warn-text)} .state.crit{color:var(--crit-text)}
+  </style>
+  <section class="kpis" aria-label="Key figures">
+    <div class="card kpi"><div class="lbl">Available balance</div><div class="big" id="kBal">Rs. 10,000.00</div><div class="sub" id="kDelta"></div></div>
+    <div class="card kpi"><div class="lbl">Withdrawal limit used</div><div class="big" id="kLim">Rs. 0.00</div>
+      <div class="meter" role="progressbar" aria-label="Withdrawal limit used" aria-valuemin="0" aria-valuemax="20000" id="meter"><b id="meterFill"></b></div>
+      <div class="sub"><span class="state good" id="limState"></span> &middot; <span id="limLeft"></span></div></div>
+    <div class="card kpi"><div class="lbl">Transactions recorded</div><div class="big" id="kCount">0</div><div class="sub" id="kCountSub">Balance enquiries and PIN changes are not recorded</div></div>
+    <div class="card kpi"><div class="lbl">Wrong PIN attempts</div><div class="big" id="kAtt">0 of 3</div><div class="sub">Counted at login</div></div>
+  </section>
+
+  <style>
+  .grid2{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:16px;align-items:start}
+  @media (max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
+  .tabs{display:flex;gap:4px;flex-wrap:wrap;background:var(--soft);padding:4px;border-radius:10px;margin-bottom:14px}
+  .tabs button{flex:1 1 auto;background:transparent;border:0;border-radius:7px;padding:7px 6px;font-size:14px;font-weight:600;color:var(--ink2);cursor:pointer}
+  .tabs button[aria-selected="true"]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--ring)}
+  .msg{display:flex;gap:8px;align-items:flex-start;border-radius:8px;padding:10px 12px;margin-top:12px;font-size:14px;background:var(--soft);border:1px solid var(--ring)}
+  .msg b{white-space:nowrap}
+  .msg.ok b{color:var(--good-text)} .msg.err b{color:var(--crit-text)}
+  .msg[hidden]{display:none}
+  .endrow{margin-top:14px;padding-top:12px;border-top:1px solid var(--grid)}
+  </style>
+  <div class="grid2">
+    <section class="card" aria-label="Operations">
+      <h2>ATM menu</h2>
+      <div class="tabs" role="tablist" aria-label="Operation">
+        <button role="tab" id="t-wd" aria-selected="true" aria-controls="form-wd" type="button" data-tab="wd">Withdraw</button>
+        <button role="tab" id="t-dep" aria-selected="false" aria-controls="form-dep" type="button" data-tab="dep">Deposit</button>
+        <button role="tab" id="t-xfer" aria-selected="false" aria-controls="form-xfer" type="button" data-tab="xfer">Transfer</button>
+        <button role="tab" id="t-pin" aria-selected="false" aria-controls="form-pin" type="button" data-tab="pin">Change PIN</button>
+      </div>
+      <form id="form-wd" role="tabpanel" aria-labelledby="t-wd" autocomplete="off">
+        <div class="field"><label for="wdAmt">Withdrawal amount (Rs.)</label><input id="wdAmt" type="text" inputmode="decimal" placeholder="e.g. 2000"></div>
+        <button class="btn" type="submit">Withdraw money</button>
+      </form>
+      <form id="form-dep" role="tabpanel" aria-labelledby="t-dep" autocomplete="off" hidden>
+        <div class="field"><label for="depAmt">Deposit amount (Rs.)</label><input id="depAmt" type="text" inputmode="decimal" placeholder="e.g. 5000"></div>
+        <button class="btn" type="submit">Deposit money</button>
+      </form>
+      <form id="form-xfer" role="tabpanel" aria-labelledby="t-xfer" autocomplete="off" hidden>
+        <div class="field"><label for="xAcc">Receiver's 10-digit account number</label><input id="xAcc" type="text" inputmode="numeric" placeholder="e.g. 9876543210"></div>
+        <div class="field"><label for="xAmt">Transfer amount (Rs.)</label><input id="xAmt" type="text" inputmode="decimal" placeholder="e.g. 1500"></div>
+        <button class="btn" type="submit">Transfer money</button>
+      </form>
+      <form id="form-pin" role="tabpanel" aria-labelledby="t-pin" autocomplete="off" hidden>
+        <div class="field"><label for="pOld">Current PIN</label><input id="pOld" type="password" inputmode="numeric"></div>
+        <div class="field"><label for="pNew">New 4-digit PIN</label><input id="pNew" type="password" inputmode="numeric"></div>
+        <div class="field"><label for="pCon">Confirm new PIN</label><input id="pCon" type="password" inputmode="numeric"></div>
+        <button class="btn" type="submit">Change PIN</button>
+      </form>
+      <div class="msg" id="msg" role="status" aria-live="polite" hidden></div>
+      <div class="endrow row">
+        <button class="btn ghost" id="balBtn" type="button">Check balance</button>
+        <button class="btn ghost" id="exitBtn" type="button">Exit</button>
+        <span id="exitAsk" class="row" hidden><span class="note">Are you sure you want to exit?</span><button class="btn" id="exitYes" type="button">Yes</button><button class="btn ghost" id="exitNo" type="button">No</button></span>
+      </div>
+    </section>
+
+    <style>
+    .chartbox{position:relative}
+    .chartbox svg{display:block;width:100%;height:auto;overflow:visible}
+    .tip{position:absolute;pointer-events:none;background:var(--surface);border:1px solid var(--axis);border-radius:8px;padding:8px 10px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.14);max-width:230px;z-index:2}
+    .tip[hidden]{display:none}
+    .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--ink2);margin:0 0 6px}
+    .legend span{display:inline-flex;align-items:center;gap:6px}
+    .sw{width:10px;height:10px;border-radius:3px;display:inline-block}
+    .bars{display:flex;flex-direction:column;gap:12px;margin-top:6px}
+    .bar .t{display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-bottom:4px}
+    .bar .t span:last-child{font-variant-numeric:tabular-nums;font-weight:650}
+    .track{height:12px;border-radius:6px;background:var(--grid);overflow:hidden}
+    .track b{display:block;height:100%;border-radius:0 4px 4px 0;min-width:0;transition:width .3s}
+    details.tbl{margin-top:10px}
+    details.tbl summary{cursor:pointer;font-size:13px;color:var(--ink2);font-weight:600}
+    .scroll{overflow-x:auto}
+    table{border-collapse:collapse;width:100%;font-size:14px}
+    th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--grid);white-space:nowrap}
+    th{font-size:12px;color:var(--ink2);font-weight:650}
+    td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+    .col{display:flex;flex-direction:column;gap:16px;min-width:0}
+    </style>
+    <div class="col">
+      <section class="card" aria-label="Balance over time">
+        <h2>Balance after each transaction</h2>
+        <div class="legend" id="legend"></div>
+        <div class="chartbox" id="chartBox"><svg id="lineSvg" viewBox="0 0 640 240" role="img" aria-label="Line chart of the account balance after each transaction"></svg><div class="tip" id="tip" hidden></div></div>
+        <details class="tbl"><summary>View chart data as a table</summary><div class="scroll"><table id="dataTbl"></table></div></details>
+      </section>
+      <section class="card" aria-label="Amount by type">
+        <h2>Total amount by transaction type</h2>
+        <div class="bars" id="bars"></div>
+      </section>
+    </div>
+  </div>
+
+  <style>
+  .grid3{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+  @media (max-width:860px){.grid3{grid-template-columns:minmax(0,1fr)}}
+  .log{font-family:var(--mono);font-size:12.5px;background:var(--soft);border:1px solid var(--ring);border-radius:8px;padding:10px 12px;height:260px;overflow:auto;white-space:pre-wrap;line-height:1.5}
+  </style>
+  <div class="grid3">
+    <section class="card" aria-label="Mini statement">
+      <h2>Mini statement (last 5)</h2>
+      <div class="scroll"><table id="stmt"></table></div>
+      <p class="note" id="stmtBal" style="margin:10px 0 0"></p>
+    </section>
+    <section class="card" aria-label="Program output">
+      <h2>Program output</h2>
+      <div class="log" id="log" tabindex="0" role="log" aria-label="Terminal output of the program"></div>
+    </section>
+  </div>
+  </div>
+
+  <style>
+  .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+  .fact{background:var(--soft);border-radius:10px;padding:10px 12px}
+  .fact b{display:block;font-size:22px;letter-spacing:-.01em}
+  .fact span{font-size:12.5px;color:var(--ink2)}
+  .pass{color:var(--good-text);font-weight:650}
+  .tests{max-height:360px;overflow:auto}
+  </style>
+  <section class="card" id="projectCard" aria-label="Project facts and test results">
+    <h2>Project facts</h2>
+    <div class="facts" id="facts"></div>
+    <details class="tbl" style="margin-top:14px"><summary>All 23 test cases and results</summary>
+      <div class="scroll tests"><table id="testTbl"></table></div>
+    </details>
+    <p class="note" style="margin:12px 0 0">Difference from the source: this page rejects non-finite amounts such as &ldquo;inf&rdquo;. The Python code accepts &ldquo;inf&rdquo; for deposits (see Limitation 2 in the report).</p>
+  </section>
+</div>
+
+<script>
+var TESTS = [[1, "PIN login", "Correct PIN 1234"], [2, "PIN login", "Wrong PIN 0000, then 1234"], [3, "PIN login", "Three wrong PINs"], [4, "Check balance", "Option 3"], [5, "Withdraw", "Rs. 2000"], [6, "Withdraw", "Rs. 50000 (above balance)"], [7, "Withdraw", "0, then -100"], [8, "Withdraw", "Text \"abc\""], [9, "Withdrawal limit", "Deposit 20000; withdraw 15000, then 6000"], [10, "Deposit", "Rs. 5000"], [11, "Deposit", "0, then text \"xyz\""], [12, "Mini statement", "No transactions yet"], [13, "Mini statement", "After 6 transactions (only last 5 shown)"], [14, "Money transfer", "Account 1234567890, Rs. 1500"], [15, "Money transfer", "9-digit account number"], [16, "Money transfer", "Rs. 99999 (above balance)"], [17, "Change PIN", "1234 to 4321 (confirmed); then 4321 to 5678"], [18, "Change PIN", "Wrong current PIN"], [19, "Change PIN", "New PIN \"12a4\""], [20, "Change PIN", "Confirmation mismatch"], [21, "Change PIN", "New PIN same as old"], [22, "Main menu", "Choice 9"], [23, "Exit", "Answer \"no\", then \"maybe\", then \"yes\""]];
+var FACTS = [["316","lines of code"],["2","functions defined"],["7","menu options"],["23 of 23","test cases passed"],["5 of 5","balances matched hand calculation"],["Rs. 20,000","withdrawal limit"]];
+var TYPES = {Withdrawal:{c:"var(--wd)"},Deposit:{c:"var(--dep)"},"Money Transfer":{c:"var(--xfer)"}};
+var LIMIT=20000, MAXAT=3, OPEN=10000;
+var S;
+function fresh(){S={balance:OPEN,pin:"1234",attempts:0,limitUsed:0,tx:[],hist:[{n:0,type:"Opening",amount:0,bal:OPEN}],authed:false,blocked:false,logLines:[]};}
+fresh();
+var $=function(id){return document.getElementById(id)};
+function inr(n){return n.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2})}
+function raw(n){return n.toFixed(2)}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function parseAmt(s){s=String(s).trim();if(!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s))return null;var v=Number(s);return isFinite(v)?v:null}
+function out(lines){lines.forEach(function(l){S.logLines.push(l)});}
+function setMsg(ok,text){var m=$("msg");m.hidden=false;m.className="msg "+(ok?"ok":"err");m.innerHTML="<b>"+(ok?"&#10003; Success":"&#10007; Not done")+"</b><span>"+esc(text)+"</span>"}
+function receipt(type,amt){out(["","========== TRANSACTION RECEIPT ==========","Transaction Type : "+type,"Transaction Amount: Rs. "+raw(amt),"Available Balance : Rs. "+raw(S.balance),"========================================="])}
+function record(type,amt,details){S.tx.push({type:type,amount:amt,details:details||"",bal:S.balance});S.hist.push({n:S.tx.length,type:type,amount:amt,bal:S.balance})}
+
+function doLogin(pin){
+  if(S.blocked||S.authed)return;
+  out(["","Enter your 4-digit ATM PIN: "+"*".repeat(pin.length)]);
+  if(pin===S.pin){S.authed=true;out(["","Login Successful!"]);lockNote("Login successful.");}
+  else{S.attempts++;var rem=MAXAT-S.attempts;
+    if(rem>0){out(["Incorrect PIN!","Attempts remaining: "+rem]);lockNote("Incorrect PIN. Attempts remaining: "+rem+".");}
+    else{S.blocked=true;out(["","ATM CARD BLOCKED!","Too many incorrect attempts.","","ATM SESSION TERMINATED."]);lockNote("ATM card blocked. Too many incorrect attempts. Restart the program to try again.");}}
+}
+function lockNote(t){$("lockMsg").textContent=t}
+function doWithdraw(v){
+  out(["","--- CASH WITHDRAWAL ---","Enter withdrawal amount: Rs."+v]);
+  var a=parseAmt(v);
+  if(a===null){out(["Invalid input! Enter a numerical amount."]);return setMsg(false,"Invalid input! Enter a numerical amount.")}
+  if(!(a>0)){out(["Amount must be greater than zero!"]);return setMsg(false,"Amount must be greater than zero!")}
+  if(a>S.balance){out(["Insufficient account balance!"]);return setMsg(false,"Insufficient account balance!")}
+  if(S.limitUsed+a>LIMIT){var r=LIMIT-S.limitUsed;out(["Daily withdrawal limit exceeded!","Remaining limit: Rs. "+raw(r)]);return setMsg(false,"Daily withdrawal limit exceeded! Remaining limit: Rs. "+inr(r))}
+  S.balance-=a;S.limitUsed+=a;record("Withdrawal",a);out(["","Withdrawal Successful!"]);receipt("Withdrawal",a);setMsg(true,"Withdrawal successful. New balance Rs. "+inr(S.balance));return true;
+}
+function doDeposit(v){
+  out(["","--- CASH DEPOSIT ---","Enter deposit amount: Rs."+v]);
+  var a=parseAmt(v);
+  if(a===null){out(["Invalid input! Enter a numerical amount."]);return setMsg(false,"Invalid input! Enter a numerical amount.")}
+  if(!(a>0)){out(["Amount must be greater than zero!"]);return setMsg(false,"Amount must be greater than zero!")}
+  S.balance+=a;record("Deposit",a);out(["","Deposit Successful!"]);receipt("Deposit",a);setMsg(true,"Deposit successful. New balance Rs. "+inr(S.balance));return true;
+}
+function doTransfer(acc,v){
+  out(["","--- MONEY TRANSFER ---","Enter receiver's 10-digit account number: "+acc]);
+  if(!/^\d{10}$/.test(acc)){out(["Invalid account number!","Account number must contain 10 digits."]);return setMsg(false,"Invalid account number! Account number must contain 10 digits.")}
+  out(["Enter transfer amount: Rs."+v]);
+  var a=parseAmt(v);
+  if(a===null){out(["Invalid amount! Please enter a number."]);return setMsg(false,"Invalid amount! Please enter a number.")}
+  if(!(a>0)){out(["Enter a valid positive amount!"]);return setMsg(false,"Enter a valid positive amount!")}
+  if(a>S.balance){out(["Insufficient balance!"]);return setMsg(false,"Insufficient balance!")}
+  S.balance-=a;record("Money Transfer",a,"To Account: "+acc);out(["","Transfer Successful!","Receiver Account: "+acc]);receipt("Money Transfer",a);setMsg(true,"Transfer successful. New balance Rs. "+inr(S.balance));return true;
+}
+function doPin(o,n,c){
+  out(["","--- CHANGE ATM PIN ---","Enter your current PIN: "+"*".repeat(o.length)]);
+  if(o!==S.pin){out(["Incorrect current PIN!"]);return setMsg(false,"Incorrect current PIN!")}
+  if(!/^\d{4}$/.test(n)){out(["PIN must contain exactly 4 digits!"]);return setMsg(false,"PIN must contain exactly 4 digits!")}
+  if(n!==c){out(["PIN confirmation does not match!"]);return setMsg(false,"PIN confirmation does not match!")}
+  if(n===S.pin){out(["New PIN must be different from old PIN."]);return setMsg(false,"New PIN must be different from old PIN.")}
+  S.pin=n;out(["PIN changed successfully!"]);setMsg(true,"PIN changed successfully!");return true;
+}
+
+/* ---------- rendering ---------- */
+function render(){
+  var locked=!S.authed;
+  $("lockView").hidden=!locked; $("appView").hidden=locked;
+  var pill=$("statusPill"),st=$("statusText");
+  if(S.blocked){pill.className="pill bad";pill.firstChild.innerHTML="&#10007;";st.textContent="Card blocked"}
+  else if(S.authed){pill.className="pill ok";pill.firstChild.innerHTML="&#10003;";st.textContent="Session active"}
+  else{pill.className="pill";pill.firstChild.innerHTML="&#9679;";st.textContent="Locked"}
+  var bars=$("attemptBars").children;for(var i=0;i<3;i++)bars[i].className=i<S.attempts?"used":"";
+  $("pinIn").disabled=S.blocked;$("pinBtn").disabled=S.blocked;$("sampleBtn").disabled=S.blocked;
+  if(locked){$("factsLocked").innerHTML=rulesHtml();return}
+  var net=S.balance-OPEN;
+  $("kBal").textContent="Rs. "+inr(S.balance);
+  $("kDelta").innerHTML=net===0?"Same as opening balance (Rs. "+inr(OPEN)+")":"<span class='delta "+(net>0?"up":"down")+"'>"+(net>0?"&#9650; +":"&#9660; &minus;")+"Rs. "+inr(Math.abs(net))+"</span> since opening";
+  $("kLim").textContent="Rs. "+inr(S.limitUsed);
+  var pct=Math.min(100,S.limitUsed/LIMIT*100),mf=$("meterFill");mf.style.width=pct+"%";
+  var cls=pct>=100?"crit":pct>=70?"warn":"good";mf.className=cls==="good"?"":cls;
+  $("meter").setAttribute("aria-valuenow",String(S.limitUsed));
+  var ls=$("limState");ls.className="state "+cls;ls.innerHTML=cls==="crit"?"&#10007; Limit reached":cls==="warn"?"&#9888; Near limit":"&#10003; Within limit";
+  $("limLeft").textContent="Rs. "+inr(LIMIT-S.limitUsed)+" left of Rs. "+inr(LIMIT);
+  $("kCount").textContent=String(S.tx.length);
+  $("kAtt").textContent=S.attempts+" of "+MAXAT;
+  drawLine();drawBars();drawStmt();drawData();
+  var lg=$("log");lg.textContent=S.logLines.join("\n");lg.scrollTop=lg.scrollHeight;
+}
+function rulesHtml(){return "<h2>Rules the program enforces</h2><ul class='rules'><li>PIN login with <b>3 attempts</b>, then the card is blocked</li><li>Withdrawals and transfers cannot exceed the <b>balance</b></li><li>Total withdrawals are capped at <b>Rs. 20,000.00</b></li><li>Transfers need a <b>10-digit</b> account number</li><li>A new PIN needs <b>4 digits</b>, a matching confirmation, and must differ from the old PIN</li><li>Mini statement shows the <b>last 5</b> recorded transactions</li></ul><p class='note' style='margin:12px 0 0'>Log in, or load the sample session, to see the balance, limit meter and charts update.</p>"}
+function factsHtml(){return "<h2>Project facts</h2><div class='facts'>"+FACTS.map(function(f){return "<div class='fact'><b>"+f[0]+"</b><span>"+f[1]+"</span></div>"}).join("")+"</div><p class='note' style='margin:12px 0 0'>Log in to run withdrawals, deposits, transfers and PIN changes against the same rules as the Python program.</p>"}
+
+function niceTicks(lo,hi){
+  var span=hi-lo;if(span<=0){lo-=1000;hi+=1000;span=2000}
+  var raw=span/4,mag=Math.pow(10,Math.floor(Math.log10(raw))),f=raw/mag,step=(f<=1?1:f<=2?2:f<=5?5:10)*mag;
+  var a=Math.floor(lo/step)*step,b=Math.ceil(hi/step)*step,t=[];for(var v=a;v<=b+1e-9;v+=step)t.push(v);return t;
+}
+var pts=[],CW=640;
+function drawLine(){
+  var W=Math.max(300,$('chartBox').clientWidth||640),H=240,L=62,R=16,T=14,B=34,h=S.hist,n=h.length;CW=W;$('lineSvg').setAttribute('viewBox','0 0 '+W+' 240');
+  var bals=h.map(function(p){return p.bal});var ticks=niceTicks(Math.min.apply(null,bals),Math.max.apply(null,bals));
+  var lo=ticks[0],hi=ticks[ticks.length-1];
+  var X=function(i){return n===1?L+(W-L-R)/2:L+(W-L-R)*i/(n-1)},Y=function(v){return T+(H-T-B)*(1-(v-lo)/(hi-lo))};
+  var s="";
+  ticks.forEach(function(t){var y=Y(t);s+="<line x1='"+L+"' x2='"+(W-R)+"' y1='"+y+"' y2='"+y+"' stroke='var(--grid)' stroke-width='1'/><text x='"+(L-8)+"' y='"+(y+4)+"' text-anchor='end' font-size='11' fill='var(--ink2)'>"+t.toLocaleString("en-IN")+"</text>"});
+  s+="<line x1='"+L+"' x2='"+(W-R)+"' y1='"+(H-B)+"' y2='"+(H-B)+"' stroke='var(--axis)'/>";
+  var stepX=Math.ceil(n/10);
+  h.forEach(function(p,i){if(i%stepX===0||i===n-1){s+="<text x='"+X(i)+"' y='"+(H-B+16)+"' text-anchor='middle' font-size='11' fill='var(--ink2)'>"+(i===0?"Start":i)+"</text>"}});
+  s+="<text x='"+((L+W-R)/2)+"' y='"+(H-2)+"' text-anchor='middle' font-size='11' fill='var(--ink2)'>Transaction number</text>";
+  var path=h.map(function(p,i){return (i?"L":"M")+X(i)+" "+Y(p.bal)}).join(" ");
+  if(n>1)s+="<path d='"+path+"' fill='none' stroke='var(--ink2)' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'/>";
+  pts=h.map(function(p,i){return {x:X(i),y:Y(p.bal),p:p}});
+  pts.forEach(function(q){var c=q.p.type==="Opening"?"var(--surface)":TYPES[q.p.type].c;s+="<circle cx='"+q.x+"' cy='"+q.y+"' r='5' fill='"+c+"' stroke='"+(q.p.type==="Opening"?"var(--ink2)":"var(--surface)")+"' stroke-width='2'/>"});
+  s+="<line id='cross' x1='0' x2='0' y1='"+T+"' y2='"+(H-B)+"' stroke='var(--axis)' stroke-dasharray='3 3' visibility='hidden'/>";
+  $("lineSvg").innerHTML=s;
+  $("legend").innerHTML="<span><i class='sw' style='background:var(--surface);border:2px solid var(--ink2)'></i>Opening balance</span>"+Object.keys(TYPES).map(function(k){return "<span><i class='sw' style='background:"+TYPES[k].c+"'></i>"+k+"</span>"}).join("");
+}
+function hover(e){
+  var svg=$("lineSvg"),r=svg.getBoundingClientRect();if(!pts.length)return;
+  var x=(e.clientX-r.left)*CW/r.width,best=pts[0];pts.forEach(function(q){if(Math.abs(q.x-x)<Math.abs(best.x-x))best=q});
+  var cr=document.getElementById("cross");cr.setAttribute("x1",best.x);cr.setAttribute("x2",best.x);cr.setAttribute("visibility","visible");
+  var p=best.p,tip=$("tip");
+  tip.innerHTML=p.type==="Opening"?"<b>Opening balance</b><br>Rs. "+inr(p.bal):"<b>#"+p.n+" "+p.type+"</b><br>Amount Rs. "+inr(p.amount)+"<br>Balance Rs. "+inr(p.bal);
+  tip.hidden=false;var bw=$("chartBox").getBoundingClientRect().width,px=best.x*r.width/CW,py=best.y*r.height/240;
+  tip.style.left=Math.min(Math.max(px+12,0),bw-tip.offsetWidth)+"px";tip.style.top=Math.max(py-tip.offsetHeight-10,0)+"px";
+}
+function leave(){$("tip").hidden=true;var c=document.getElementById("cross");if(c)c.setAttribute("visibility","hidden")}
+function drawBars(){
+  var tot={},cnt={};Object.keys(TYPES).forEach(function(k){tot[k]=0;cnt[k]=0});
+  S.tx.forEach(function(t){tot[t.type]+=t.amount;cnt[t.type]++});
+  var mx=Math.max.apply(null,Object.keys(tot).map(function(k){return tot[k]}));
+  $("bars").innerHTML=Object.keys(TYPES).map(function(k){
+    var w=mx>0?tot[k]/mx*100:0;
+    return "<div class='bar'><div class='t'><span>"+k+" &middot; "+cnt[k]+(cnt[k]===1?" transaction":" transactions")+"</span><span>Rs. "+inr(tot[k])+"</span></div><div class='track'><b style='width:"+w+"%;background:"+TYPES[k].c+"'></b></div></div>"}).join("");
+}
+function drawStmt(){
+  var t=$("stmt");
+  if(!S.tx.length){t.innerHTML="<tr><td>No transactions available.</td></tr>";}
+  else{t.innerHTML="<tr><th>Type</th><th class='num'>Amount (Rs.)</th><th>Details</th></tr>"+S.tx.slice(-5).map(function(x){return "<tr><td><i class='sw' style='background:"+TYPES[x.type].c+";margin-right:8px'></i>"+x.type+"</td><td class='num'>"+raw(x.amount)+"</td><td>"+esc(x.details||"")+"</td></tr>"}).join("")}
+  $("stmtBal").textContent="Available balance: Rs. "+raw(S.balance);
+}
+function drawData(){
+  $("dataTbl").innerHTML="<tr><th class='num'>#</th><th>Type</th><th class='num'>Amount (Rs.)</th><th class='num'>Balance after (Rs.)</th></tr>"+S.hist.map(function(p){return "<tr><td class='num'>"+p.n+"</td><td>"+(p.type==="Opening"?"Opening balance":p.type)+"</td><td class='num'>"+(p.type==="Opening"?"":raw(p.amount))+"</td><td class='num'>"+raw(p.bal)+"</td></tr>"}).join("");
+}
+
+/* ---------- wiring ---------- */
+function reset(){fresh();["pinIn","wdAmt","depAmt","xAcc","xAmt","pOld","pNew","pCon"].forEach(function(i){$(i).value=""});$("msg").hidden=true;$("exitAsk").hidden=true;$("exitBtn").hidden=false;lockNote("Three wrong PINs block the card until the program is restarted.");render()}
+$("resetBtn").onclick=reset;
+$("pinForm").onsubmit=function(e){e.preventDefault();var v=$("pinIn").value;$("pinIn").value="";doLogin(v);render()};
+$("sampleBtn").onclick=function(){fresh();doLogin("1234");doDeposit("5000");doWithdraw("2000");doTransfer("9876543210","1500");doWithdraw("3500.50");doDeposit("250.75");$("msg").hidden=true;render()};
+function tab(name){["wd","dep","xfer","pin"].forEach(function(k){var on=k===name;$("t-"+k).setAttribute("aria-selected",on);$("form-"+k).hidden=!on});$("msg").hidden=true}
+Array.prototype.forEach.call(document.querySelectorAll("[data-tab]"),function(b){b.onclick=function(){tab(b.getAttribute("data-tab"))}});
+function bind(id,fn,clear){$(id).onsubmit=function(e){e.preventDefault();var ok=fn();if(ok)clear.forEach(function(i){$(i).value=""});render()}}
+bind("form-wd",function(){return doWithdraw($("wdAmt").value)},["wdAmt"]);
+bind("form-dep",function(){return doDeposit($("depAmt").value)},["depAmt"]);
+bind("form-xfer",function(){return doTransfer($("xAcc").value.trim(),$("xAmt").value)},["xAcc","xAmt"]);
+bind("form-pin",function(){return doPin($("pOld").value,$("pNew").value,$("pCon").value)},["pOld","pNew","pCon"]);
+$("balBtn").onclick=function(){out(["","--- ACCOUNT BALANCE ---","Current Balance: Rs. "+raw(S.balance)]);setMsg(true,"Current balance Rs. "+inr(S.balance));render()};
+$("exitBtn").onclick=function(){$("exitAsk").hidden=false;$("exitBtn").hidden=true};
+$("exitNo").onclick=function(){out(["Returning to ATM menu..."]);$("exitAsk").hidden=true;$("exitBtn").hidden=false;render()};
+$("exitYes").onclick=function(){reset();lockNote("Thank you for using Python ATM! ATM session terminated. Log in to start a new session.")};
+window.addEventListener("resize",function(){if(S.authed)drawLine()});var svg=$("lineSvg");svg.addEventListener("pointermove",hover);svg.addEventListener("pointerleave",leave);
+
+$("facts").innerHTML=FACTS.map(function(f){return "<div class='fact'><b>"+f[0]+"</b><span>"+f[1]+"</span></div>"}).join("");
+$("testTbl").innerHTML="<tr><th class='num'>#</th><th>Function tested</th><th>Input</th><th>Result</th></tr>"+TESTS.map(function(t){return "<tr><td class='num'>"+t[0]+"</td><td>"+esc(t[1])+"</td><td>"+esc(t[2])+"</td><td class='pass'>&#10003; Pass</td></tr>"}).join("");
+render();
+</script>
+</body>
+</html>
